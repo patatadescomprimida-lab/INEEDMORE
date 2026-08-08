@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Juego Sombrío - Parkour</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #020202;
+            color: #fff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        
+        /* Contenedor principal para mantener la proporción de I Wanna Be The Guy */
+        #game-container {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            box-shadow: 0 0 30px rgba(0, 255, 0, 0.05);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background-color: #050505;
+        }
+
+        /* Interfaz de la puerta */
+        #interfaz-puerta {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(5, 5, 5, 0.95);
+            border: 1px solid #333;
+            padding: 30px;
+            text-align: center;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.1);
+            z-index: 10;
+            width: 80%;
+        }
+        h2 { color: #aaa; font-size: 16px; margin-bottom: 20px; }
+        input[type="text"] {
+            background-color: #111; border: 1px solid #444; color: #0f0;
+            padding: 10px; width: 80%; font-family: 'Courier New', Courier, monospace;
+            margin-bottom: 20px; outline: none; text-align: center;
+        }
+        button {
+            background-color: #222; color: #aaa; border: 1px solid #444;
+            padding: 10px 20px; cursor: pointer; font-family: 'Courier New', Courier, monospace;
+        }
+        button:hover { background-color: #333; color: #fff; }
+
+        /* Mensaje final */
+        #cartel-final {
+            display: none;
+            position: absolute;
+            top: 20%;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(10, 10, 10, 0.9);
+            border: 2px solid #00ff00;
+            padding: 20px;
+            text-align: center;
+            z-index: 10;
+            width: 80%;
+        }
+        #cartel-final p { font-size: 18px; margin-bottom: 10px; }
+        #cartel-final a { color: #00ff00; font-weight: bold; text-decoration: none; word-wrap: break-word;}
+        #cartel-final a:hover { text-decoration: underline; text-shadow: 0 0 10px #00ff00; }
+
+        #instrucciones {
+            position: absolute;
+            top: -30px;
+            left: 0;
+            color: #444;
+            font-size: 14px;
+            pointer-events: none;
+            width: 100%;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="instrucciones">Movimiento: W/A/D o Flechas | Nivel 1: Haz clic en la puerta</div>
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+        <div id="interfaz-puerta">
+            <h2>¿Quién es aque jugador cuya ID corresponde a un intento de engaño?</h2>
+            <input type="text" id="codigoInput" autocomplete="off" placeholder="Ingresa el código...">
+            <br>
+            <button id="verificarBtn">Confirmar</button>
+        </div>
+
+        <div id="cartel-final">
+            <p>Vas bien</p>
+            <a href="https://sites.google.com/view/ryhryw4tnmw5w/inicio" target="_blank">https://sites.google.com/view/ryhryw4tnmw5w/inicio</a>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Variables de estado
+        let nivelActual = 1;
+        let audioIniciado = false;
+        let juegoTerminado = false;
+        const respuestaCorrecta = "Darkwizkid89";
+
+        // Variables del Secreto
+        let secretBuffer = "";
+        let cheatMode = false;
+
+        // Físicas generales
+        const GRAVITY = 0.5;
+        const JUMP_FORCE = -9.5;
+        const SPEED = 4;
+        const MAX_COYOTE_FRAMES = 8; // Tiempo extra para saltar al caer
+
+        // Entidad del Jugador (Cubo Verde)
+        const jugador = {
+            startX_L1: 50, startY_L1: 530,
+            startX_L2: 30, startY_L2: 550,
+            x: 50, y: 530, width: 20, height: 20,
+            vx: 0, vy: 0, grounded: false,
+            coyoteFrames: 0, color: '#00ff00'
+        };
+
+        // Entidades Nivel 1
+        const puerta = { x: 700, y: 460, width: 50, height: 90, color: '#1a1a1a' };
+        const pisoNivel1 = { x: 0, y: 550, width: 800, height: 50 };
+
+        // Diseño Nivel 2 (Hardcore Parkour)
+        const archivoFinal = { x: 390, y: 30, width: 20, height: 25, color: '#aaa' };
+        const plataformas = [
+            { x: 0, y: 590, w: 800, h: 10 }, // Suelo base
+            { x: -10, y: 0, w: 10, h: 600 }, // Pared izq
+            { x: 800, y: 0, w: 10, h: 600 }, // Pared der
+            // Plataformas difíciles
+            { x: 120, y: 530, w: 30, h: 10 },
+            { x: 220, y: 460, w: 30, h: 10 },
+            { x: 90, y: 390, w: 20, h: 10 },
+            { x: 10, y: 310, w: 25, h: 10 },
+            { x: 130, y: 240, w: 20, h: 10 },
+            { x: 260, y: 190, w: 20, h: 10 },
+            { x: 460, y: 140, w: 15, h: 10 }, // Plataforma movida a la derecha (antes 420)
+            { x: 550, y: 210, w: 25, h: 10 },
+            { x: 680, y: 300, w: 30, h: 10 },
+            { x: 590, y: 380, w: 20, h: 10 },
+            { x: 440, y: 450, w: 15, h: 10 },
+            { x: 350, y: 70, w: 100, h: 10 } // Plataforma final del archivo
+        ];
+
+        const pinchos = [
+            { x: 200, y: 580, w: 600, h: 10 }, // Foso de pinchos en el suelo
+            { x: 115, y: 520, w: 10, h: 10 },
+            { x: 225, y: 450, w: 10, h: 10 },
+            { x: 15, y: 300, w: 10, h: 10 },
+            { x: 440, y: 130, w: 10, h: 10 }, // Pincho movido a la derecha (antes 400)
+            { x: 690, y: 290, w: 10, h: 10 }
+        ];
+
+        // Entradas
+        const teclas = { izq: false, der: false, salto: false };
+
+        window.addEventListener('keydown', (e) => {
+            iniciarAudio();
+            
+            // Registro de teclas para el código secreto
+            if (e.key.length === 1) {
+                secretBuffer += e.key.toLowerCase();
+                secretBuffer = secretBuffer.slice(-13); // Mantener solo los últimos 13 caracteres
+                if (secretBuffer === "testingsecret") {
+                    cheatMode = true;
+                }
+            }
+
+            if (e.key === 'a' || e.key === 'ArrowLeft') teclas.izq = true;
+            if (e.key === 'd' || e.key === 'ArrowRight') teclas.der = true;
+            if (e.key === 'w' || e.key === 'ArrowUp' || e.key === ' ') teclas.salto = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'a' || e.key === 'ArrowLeft') teclas.izq = false;
+            if (e.key === 'd' || e.key === 'ArrowRight') teclas.der = false;
+            if (e.key === 'w' || e.key === 'ArrowUp' || e.key === ' ') teclas.salto = false;
+        });
+
+        // Interacciones de ratón (Puerta y Teletransporte con Trampa)
+        canvas.addEventListener('mousedown', (e) => {
+            iniciarAudio();
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            const mouseX = (e.clientX - rect.left) * scaleX;
+            const mouseY = (e.clientY - rect.top) * scaleY;
+
+            if (nivelActual === 1) {
+                if (mouseX >= puerta.x && mouseX <= puerta.x + puerta.width &&
+                    mouseY >= puerta.y && mouseY <= puerta.y + puerta.height) {
+                    abrirInterfaz();
+                }
+            } else if (nivelActual === 2 && cheatMode) {
+                // Teletransporte si el modo trampa está activo
+                jugador.x = mouseX - (jugador.width / 2);
+                jugador.y = mouseY - (jugador.height / 2);
+                jugador.vx = 0;
+                jugador.vy = 0;
+            }
+        });
+
+        // Colisiones AABB
+        function checkCollision(r1, r2) {
+            return r1.x < r2.x + (r2.w || r2.width) &&
+                   r1.x + r1.width > r2.x &&
+                   r1.y < r2.y + (r2.h || r2.height) &&
+                   r1.y + r1.height > r2.y;
+        }
+
+        // Bucle lógico
+        function actualizar() {
+            if (juegoTerminado) return;
+
+            // Movimiento horizontal
+            if (teclas.izq) jugador.vx = -SPEED;
+            else if (teclas.der) jugador.vx = SPEED;
+            else jugador.vx = 0;
+
+            // Gravedad
+            jugador.vy += GRAVITY;
+
+            // Lógica Coyote Jump
+            if (jugador.grounded) jugador.coyoteFrames = MAX_COYOTE_FRAMES;
+            else jugador.coyoteFrames--;
+
+            // Salto
+            if (teclas.salto && jugador.coyoteFrames > 0) {
+                jugador.vy = JUMP_FORCE;
+                jugador.coyoteFrames = 0;
+                jugador.grounded = false;
+                teclas.salto = false; // Requiere presionar de nuevo
+            }
+
+            jugador.grounded = false;
+
+            // Físicas Nivel 1
+            if (nivelActual === 1) {
+                jugador.x += jugador.vx;
+                if (jugador.x < 0) jugador.x = 0;
+                if (jugador.x + jugador.width > canvas.width) jugador.x = canvas.width - jugador.width;
+
+                jugador.y += jugador.vy;
+                let pisoHitbox = { x: pisoNivel1.x, y: pisoNivel1.y, w: pisoNivel1.width, h: pisoNivel1.height };
+                if (checkCollision(jugador, pisoHitbox)) {
+                    if (jugador.vy > 0) {
+                        jugador.y = pisoNivel1.y - jugador.height;
+                        jugador.vy = 0;
+                        jugador.grounded = true;
+                    }
+                }
+            } 
+            // Físicas Nivel 2
+            else if (nivelActual === 2) {
+                // Colisiones Horizontales
+                jugador.x += jugador.vx;
+                for (let p of plataformas) {
+                    if (checkCollision(jugador, p)) {
+                        if (jugador.vx > 0) jugador.x = p.x - jugador.width;
+                        if (jugador.vx < 0) jugador.x = p.x + p.w;
+                        jugador.vx = 0;
+                    }
+                }
+
+                // Colisiones Verticales
+                jugador.y += jugador.vy;
+                for (let p of plataformas) {
+                    if (checkCollision(jugador, p)) {
+                        if (jugador.vy > 0) {
+                            jugador.y = p.y - jugador.height;
+                            jugador.vy = 0;
+                            jugador.grounded = true;
+                        } else if (jugador.vy < 0) {
+                            jugador.y = p.y + p.h;
+                            jugador.vy = 0;
+                        }
+                    }
+                }
+
+                // Trampas (Muerte)
+                for (let s of pinchos) {
+                    if (checkCollision(jugador, s)) {
+                        jugador.x = jugador.startX_L2;
+                        jugador.y = jugador.startY_L2;
+                        jugador.vx = 0;
+                        jugador.vy = 0;
+                    }
+                }
+
+                // Caída libre
+                if (jugador.y > 650) {
+                    jugador.x = jugador.startX_L2;
+                    jugador.y = jugador.startY_L2;
+                    jugador.vy = 0;
+                }
+
+                // Archivo Final (Victoria)
+                if (checkCollision(jugador, {x: archivoFinal.x, y: archivoFinal.y, w: archivoFinal.width, h: archivoFinal.height})) {
+                    juegoTerminado = true;
+                    document.getElementById('cartel-final').style.display = 'block';
+                }
+            }
+        }
+
+        // Renderizado
+        function dibujar() {
+            // Fondo Base
+            ctx.fillStyle = '#050505';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Viñeta Oscura
+            const gradiente = ctx.createRadialGradient(jugador.x, jugador.y, 50, canvas.width/2, canvas.height/2, 600);
+            gradiente.addColorStop(0, 'rgba(0, 0, 0, 0.2)');
+            gradiente.addColorStop(1, 'rgba(0, 0, 0, 0.95)');
+            ctx.fillStyle = gradiente;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (nivelActual === 1) {
+                // Puerta
+                ctx.fillStyle = puerta.color;
+                ctx.fillRect(puerta.x, puerta.y, puerta.width, puerta.height);
+                ctx.strokeStyle = '#222';
+                ctx.strokeRect(puerta.x, puerta.y, puerta.width, puerta.height);
+                // Piso
+                ctx.fillStyle = '#111';
+                ctx.fillRect(pisoNivel1.x, pisoNivel1.y, pisoNivel1.width, pisoNivel1.height);
+            } 
+            else if (nivelActual === 2) {
+                // Plataformas
+                ctx.fillStyle = '#333';
+                for (let p of plataformas) ctx.fillRect(p.x, p.y, p.w, p.h);
+
+                // Pinchos (Triángulos oscuros)
+                ctx.fillStyle = '#500';
+                for (let s of pinchos) {
+                    ctx.beginPath();
+                    ctx.moveTo(s.x, s.y + s.h);
+                    ctx.lineTo(s.x + s.w / 2, s.y);
+                    ctx.lineTo(s.x + s.w, s.y + s.h);
+                    ctx.fill();
+                }
+
+                // Archivo final
+                ctx.fillStyle = archivoFinal.color;
+                ctx.fillRect(archivoFinal.x, archivoFinal.y, archivoFinal.width, archivoFinal.height);
+                ctx.fillStyle = '#000'; // Detalles documento
+                ctx.fillRect(archivoFinal.x + 4, archivoFinal.y + 5, 12, 2);
+                ctx.fillRect(archivoFinal.x + 4, archivoFinal.y + 10, 12, 2);
+                ctx.fillRect(archivoFinal.x + 4, archivoFinal.y + 15, 8, 2);
+            }
+
+            // Jugador
+            ctx.fillStyle = jugador.color;
+            ctx.shadowBlur = cheatMode ? 25 : 15; // Brillo adicional si el modo trampa está activo
+            ctx.shadowColor = cheatMode ? '#00ffcc' : '#00ff00';
+            ctx.fillRect(jugador.x, jugador.y, jugador.width, jugador.height);
+            ctx.shadowBlur = 0; // reset
+        }
+
+        function gameLoop() {
+            actualizar();
+            dibujar();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Lógica de UI
+        function abrirInterfaz() {
+            document.getElementById('interfaz-puerta').style.display = 'block';
+            document.getElementById('codigoInput').focus();
+            teclas.izq = false; teclas.der = false; teclas.salto = false;
+        }
+
+        document.getElementById('verificarBtn').addEventListener('click', verificarCodigo);
+        document.getElementById('codigoInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') verificarCodigo();
+        });
+
+        function verificarCodigo() {
+            const input = document.getElementById('codigoInput').value.trim();
+            if (input === respuestaCorrecta) {
+                document.getElementById('interfaz-puerta').style.display = 'none';
+                // Pasar a Nivel 2
+                nivelActual = 2;
+                jugador.x = jugador.startX_L2;
+                jugador.y = jugador.startY_L2;
+                jugador.vx = 0;
+                jugador.vy = 0;
+            } else {
+                // Fallo
+                try { window.close(); } catch (e) { }
+                document.body.innerHTML = "<div style='display:flex; justify-content:center; align-items:center; height:100vh; background-color:#000; color:#400; font-family:monospace; font-size:24px;'>CONEXIÓN TERMINADA.</div>";
+            }
+        }
+
+        // Sintetizador de audio tétrico (Generado por código)
+        function iniciarAudio() {
+            if (audioIniciado) return;
+            audioIniciado = true;
+            
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const gainNode = audioCtx.createGain();
+            gainNode.gain.value = 0.08; 
+            gainNode.connect(audioCtx.destination);
+
+            const osc1 = audioCtx.createOscillator();
+            osc1.type = 'sawtooth';
+            osc1.frequency.value = 45; 
+            osc1.connect(gainNode);
+            osc1.start();
+
+            const osc2 = audioCtx.createOscillator();
+            osc2.type = 'square';
+            osc2.frequency.value = 47.5; 
+            osc2.connect(gainNode);
+            osc2.start();
+
+            const lfo = audioCtx.createOscillator();
+            lfo.type = 'sine';
+            lfo.frequency.value = 0.15; 
+            
+            const lfoGain = audioCtx.createGain();
+            lfoGain.gain.value = 4; 
+            
+            lfo.connect(lfoGain);
+            lfoGain.connect(osc2.frequency);
+            lfo.start();
+        }
+
+        // Iniciar
+        gameLoop();
+    </script>
+</body>
+</html>
